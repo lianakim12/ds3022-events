@@ -22,7 +22,7 @@ import time
 from urllib.parse import unquote_plus
 
 import _aws
-import _dp4
+import project4.kit._dp4 as _dp4
 
 APP_DIR = _dp4.APP_DIR
 

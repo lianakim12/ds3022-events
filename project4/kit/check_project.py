@@ -24,7 +24,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import _aws
-import _dp4
+import project4.kit._dp4 as _dp4
 
 README_HEADINGS = ["How to run", "Architecture", "Data model", "Design decisions", "Chaos round",
                    "API", "Tests", "Reflection", "Acknowledgements"]

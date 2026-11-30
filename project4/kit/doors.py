@@ -22,7 +22,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-import _dp4
+import project4.kit._dp4 as _dp4
 
 
 def summary(key, events, bad=0):

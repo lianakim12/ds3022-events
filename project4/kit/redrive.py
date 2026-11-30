@@ -10,7 +10,7 @@ import sys
 from urllib.parse import unquote_plus
 
 import _aws
-import _dp4
+import project4.kit._dp4 as _dp4
 
 QUEUE, DLQ = _dp4.QUEUE, _dp4.DLQ
 

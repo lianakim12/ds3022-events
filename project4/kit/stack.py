@@ -10,7 +10,7 @@ The emulator keeps everything in memory: after restarting moto_server, run creat
 import sys
 
 import _aws
-import _dp4
+import project4.kit._dp4 as _dp4
 
 STACK = _dp4.STACK
 TEMPLATE = _dp4.PROJECT / "template.yaml"
