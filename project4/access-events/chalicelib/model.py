@@ -7,15 +7,63 @@ never a Scan:
   P3  one event by its event_id
 
 Write your design here first (it becomes "Data model" in your README):
-  TODO A1: table(s), partition key and sort key values for P1, P2 and P3
+  This design will have one table, called access, with one item for each question. For P1, the partition key 
+  will be building_code and the sort key will be access_time+event_id. The query will retrieve rows with building 
+  B and day D with ScanIndexForward=True to maintain chronological order. For P2, the partition key will be 
+  user_identity and the sort key will be access_time+event_id. The query will retrieve rows with user U with 
+  ScanIndexForward=False and Limit=N to select N newest accesses. For P3, the partition key will be event_id and 
+  the sort key will be event_id. The getitem will retrieve the single event by id.
 """
 FIELDS = ["event_id", "building_code", "building_door_id", "user_identity", "access_time", "result"]
 
 
 def items_for(event):
-    """TODO A2: the item(s) to write for one valid, normalised event.
-    Writing the same event again must produce exactly the same keys (idempotent)."""
-    raise NotImplementedError("items_for")
+    """Return three DynamoDB items for one valid event."""
+
+    event_id = event["event_id"]
+    building_code = event["building_code"]
+    building_door_id = event["building_door_id"]
+    user_identity = event["user_identity"]
+    access_time = event["access_time"]
+    result = event["result"]
+
+    # P1: Building access
+    p1 = {
+        "PK": f"BUILDING#{building_code}",
+        "SK": f"ACCESS#{access_time}#{event_id}",
+        "event_id": event_id,
+        "building_code": building_code,
+        "building_door_id": building_door_id,
+        "user_identity": user_identity,
+        "access_time": access_time,
+        "result": result
+    }
+
+    # P2: User access
+    p2 = {
+        "PK": f"USER#{user_identity}",
+        "SK": f"ACCESS#{access_time}#{event_id}",
+        "event_id": event_id,
+        "building_code": building_code,
+        "building_door_id": building_door_id,
+        "user_identity": user_identity,
+        "access_time": access_time,
+        "result": result
+    }
+
+    # P3: Event lookup
+    p3 = {
+        "PK": f"EVENT#{event_id}",
+        "SK": f"EVENT#{event_id}",
+        "event_id": event_id,
+        "building_code": building_code,
+        "building_door_id": building_door_id,
+        "user_identity": user_identity,
+        "access_time": access_time,
+        "result": result
+    }
+
+    return [p1, p2, p3]
 
 
 def public(item):

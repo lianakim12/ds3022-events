@@ -24,9 +24,11 @@ _(replace: your table(s) and keys. For each access pattern: the partition key va
 
 | Pattern | Table | Partition key | Sort key | Operation |
 |---|---|---|---|---|
-| P1 building + day | TODO | TODO | TODO | TODO |
-| P2 user, newest first | TODO | TODO | TODO | TODO |
-| P3 one event | TODO | TODO | TODO | TODO |
+| P1 building + day | access | building_code | access_time+event_id | Query: retrieve rows with building 
+  B and day D with ScanIndexForward=True to maintain chronological order |
+| P2 user, newest first | access | user_identity | access_time+event_id | Query: retrieve rows with user U with 
+  ScanIndexForward=False and Limit=N to select N newest accesses |
+| P3 one event | access | event_id | event_id | GetItem: retrieve the single event by id |
 
 ## Design decisions
 

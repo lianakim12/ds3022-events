@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import boto3
 from chalice import BadRequestError, Chalice, NotFoundError  # noqa: F401  (you will need them)
@@ -33,12 +34,31 @@ def on_file(event):
     a broken INFRASTRUCTURE call raises, so the event is retried (and ends in the DLQ)."""
     key = event.key
     app.log.info(f"New object s3://{event.bucket}/{key}")
-    # TODO B1: read the object and deserialise it; a file that is not JSON -> log_file(..., "rejected", ...) and return
-    # TODO B2: validate.split(document) -> valid events (normalised) and rejected rows
-    # TODO B3: write every valid event with the items from your key design (model.py).
+
+    # B1: read the object and deserialize it; a file that is not JSON -> log_file(..., "rejected", ...) and return
+    obj = s3.get_object(Bucket=event.bucket, Key=event.key)
+    body = obj["Body"].read()
+    try:
+        document = json.loads(body, parse_float=Decimal)
+    except (ValueError, UnicodeDecodeError) as e:
+        log_file(event.key, "rejected", 0, [{"reason": "Invalid JSON"}])
+        return {"file": event.key, "status": "rejected"}
+    
+    # B2: validate.split(document) -> valid events (normalized) and rejected rows
+    valid, rejected = validate.split(document)
+
+    # B3: write every valid event with the items from your key design (model.py).
     #          The same event can arrive twice: in a re-uploaded file, in a retry file, even twice in one file.
-    # TODO B4: log_file(key, status, ...) with status ok / partial / rejected, and return a small summary dict
-    raise NotImplementedError("on_file")
+    with dynamodb.Table(ACCESS_TABLE).batch_writer() as bw:
+        for e in valid:
+            for item in model.items_for(e):
+                bw.put_item(Item=item)
+
+    # B4: log_file(key, status, ...) with status ok / partial / rejected, and return a small summary dict
+    status = "ok" if not rejected else (
+        "partial" if valid else "rejected")
+    log_file(event.key, status, len(valid), rejected)
+    return {"file": event.key, "status": status, "valid": len(valid), "rejected": len(rejected)}
 
 
 def log_file(key, status, valid, rejected):
@@ -74,7 +94,14 @@ def user_access(user):
 @app.route("/events/{event_id}", methods=["GET"])
 def get_event(event_id):
     """P3. One event by its id; 404 (NotFoundError) if it does not exist."""
-    raise NotImplementedError("P3")  # TODO D4
+    table = dynamodb.Table(ACCESS_TABLE)
+    item = table.get_item(Key={
+            "PK": f"EVENT#{event_id}",
+            "SK": f"EVENT#{event_id}"
+        }).get("Item")
+    if not item:
+        raise NotFoundError(f"event {event_id} not found")
+    return model.public(item)
 
 
 @app.route("/files", methods=["GET"])
