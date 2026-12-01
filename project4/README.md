@@ -20,8 +20,6 @@ _(replace: a diagram (an image in docs/ or a text diagram) of reader files → b
 
 ## Data model
 
-_(replace: your table(s) and keys. For each access pattern: the partition key value, the sort key value, the operation (Query or GetItem) and one example item. Example layout:)_
-
 | Pattern | Table | Partition key | Sort key | Operation |
 |---|---|---|---|---|
 | P1 building + day | access | building_code | access_time+event_id | Query: retrieve rows with building 
