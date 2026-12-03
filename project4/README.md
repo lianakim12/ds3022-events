@@ -38,8 +38,7 @@ pytest -q # run pytest only (no pipeline needed; optional)
 | Pattern | Table | Partition key | Sort key | Operation |
 |---|---|---|---|---|
 | P1 building + day | access | building_code+access_time | access_time+event_id | Query: retrieve rows with building B and day D with ScanIndexForward=True to maintain chronological order |
-| P2 user, newest first | access | user_identity | access_time+event_id | Query: retrieve rows with user U with 
-  ScanIndexForward=False and Limit=N to select N newest accesses |
+| P2 user, newest first | access | user_identity | access_time+event_id | Query: retrieve rows with user U with ScanIndexForward=False and Limit=N to select N newest accesses |
 | P3 one event | access | event_id | event_id | GetItem: retrieve the single event by id |
 
 ## Design decisions
@@ -120,4 +119,4 @@ From completing this project, I learned about event-driven and serverless system
 
 ## Acknowledgements
 
-Professor Pons helped answer any questions I had during our DS 3022 class. He also provided guide documents to walk students through each step in the project. A comprehensive framework for this project was provided as class material, and my role was to make and understand design decisions, as well as to run chaos runs and checks to ensure the pipeline worked as intended. I used AI assistance to gain a better understanding of the tests and kit/ scripts that were provided. I reviewed the clarifications and made sure they aligned with the information provided from the guide documents as well as the terminal outputs.
+Professor Pons helped answer any questions I had during our DS 3022 class. He also provided guide documents to walk students through each step in the project. A comprehensive framework for this project was provided as class material, and my role was to make and understand design decisions, as well as to run chaos runs and checks to ensure the pipeline worked as intended. I used AI assistance to gain a better understanding of the tests and kit/ scripts that were provided. I reviewed the clarifications and made sure they aligned with the information provided from the guide documents, BRIEF.md, and terminal outputs.
