@@ -31,16 +31,13 @@ pytest -q # run pytest only (no pipeline needed; optional)
 
 ## Architecture
 
-_(replace: a diagram (an image in docs/ or a text diagram) of reader files → bucket → trigger → `on_file` → your table(s) → routes, plus the error path (retries, dead-letter queue, redrive). Use your own names.)_
-
 ![Architecture](docs/diagram.png)
 
 ## Data model
 
 | Pattern | Table | Partition key | Sort key | Operation |
 |---|---|---|---|---|
-| P1 building + day | access | building_code | access_time+event_id | Query: retrieve rows with building 
-  B and day D with ScanIndexForward=True to maintain chronological order |
+| P1 building + day | access | building_code+access_time | access_time+event_id | Query: retrieve rows with building B and day D with ScanIndexForward=True to maintain chronological order |
 | P2 user, newest first | access | user_identity | access_time+event_id | Query: retrieve rows with user U with 
   ScanIndexForward=False and Limit=N to select N newest accesses |
 | P3 one event | access | event_id | event_id | GetItem: retrieve the single event by id |
@@ -49,12 +46,17 @@ _(replace: a diagram (an image in docs/ or a text diagram) of reader files → b
 
 Answer each in 2-4 sentences, in your own words, with your own numbers.
 
-1. **Keys.** _(replace: why these keys answer P1, P2 and P3 without a Scan. What does a write cost (how many items per event), and why is that worth it? Why was the starting key (event_key + access_time) not enough?)_
-2. **Hot partitions.** _(replace: which partition gets the most writes at 08:30 on a Monday? What would you change if the university had 100 times more readers?)_
-3. **Idempotency.** _(replace: what makes two events "the same"? What happens, item by item, on a re-uploaded file, a reader retry and an event repeated inside one file?)_
-4. **Data errors vs infrastructure errors.** _(replace: which problems you record and return, which you let raise, and why. Give one example of each from your chaos round.)_
-5. **Time.** _(replace: why you store UTC, what happens to an event at 00:30+01:00, and how late events (card C6) end up on the right day.)_
-6. **Cost and limits.** _(replace: at 1 million events a day in files of 50 events, about how many Lambda invocations a month, and what they cost (use the AWS pricing page; cite it). How many DynamoDB writes does your design make, and what do they cost on demand? When would you stop using Lambda for this?)_
+1. **Keys.** The keys can answer P1, P2, and P3 without a scan because each question has its own partition key, and the sort key keeps the items in that partition in order, so DynamoDB reads only the matching items instead of the whole table. A write costs 3 items per event, one for each question. This is worth it because although it is three times the storage and write capacity of a single item, each read only touches the items it needs instead of the whole table. The starting key (event_id + access_time) was not enough because this partition was not tailored to answer each question.
+
+2. **Hot partitions.** The P1 partition gets the most writes at 08:30 on a Monday because every event for that building on that day goes into the same partition, and many people arrive at the same time. If the university had 100 times more readers, the design could be changed to reduce the load on the busy partitions by spreading the partition out. An example of this would be adding the hour as a key.
+   
+3. **Idempotency.** Two events are "the same" if they have the same primary key. On a re-uploaded file, if an item with this primary key does not exist, it is added to the table, and if it does exist, it is replaced. If the same file is uploaded again, there is only one file with the same name and events. If the reader sends the same events in a new file, there are two files with different names but the event count does not increase. If the same event is repeated inside one file, both copies are valid, but they have the same primary key, so only one item is kept and the event count does not increase.
+   
+4. **Data errors vs infrastructure errors.** Data errors occur in files or events, such as bad inputs or missing fields. Infrastructure errors occur in systems that handle the files and events. The pipeline records data errors and returns normally. Chaos card C3 shows that an invalid event is counted as rejected with its reason (R1 to R6) and a file that is not valid JSON is logged as rejected. With infrastructure errors, the function raises an exception, so the message is not deleted and is retried. In chaos card C4, after the function failed three times on the same file due to a configuration error, the message waits in the dead-letter queue so that the files are not lost while waiting for the developer makes the fix. After the fix, a redrive sends the message back from the queue to be processed.
+   
+5. **Time.** Every access_time is stored in UTC, which is the "normalized" time that systems use to align events with different offsets. For example, for an event at 00:30+01:00, this means that it is stored as 23:30 on the previous day in UTC. Without normalizing, the same moment could be filed under different days depending on the offset it arrived with, which is incorrect and problematic.
+
+6. **Cost and limits.** At 1 million events a day in files of 50 events, there are 20,000 files a day, which is about 600,000 Lambda runs a month. Lambda charges $0.20 per million requests, which is about $0.12 a month (source: https://aws.amazon.com/lambda/pricing/). This design writes 3 DynamoDB items per event, so 3 million writes a day, which is about 90 million a month. DynamoDB charges $0.625 per million writes, which is about $56 a month (source: https://aws.amazon.com/dynamodb/pricing/). At this time, Lambda is not expensive while DynamoDB writes are. However, if the files were very large or the number of runs increased, then this pipeline would benefit from switching to a streaming service.
 
 ## Chaos round
 
@@ -68,7 +70,27 @@ Answer each in 2-4 sentences, in your own words, with your own numbers.
 
 ## API
 
-_(replace: one example call and a shortened response for each of the five routes, taken from your own running API.)_
+curl.exe "http://localhost:8000/buildings/D04/access?date=2026-12-02"
+Returns all events for a building (here, D04) on one day (here, 2026-12-02), in time order.
+{"building_code":"D04","date":"2026-12-02","count":11,"events":[{"event_id":"D04-65-20261202080117-a495","building_code":"D04","building_door_id":"65","user_identity":"kul7d","access_time":"2026-12-02T08:01:17Z","result":"granted"},{"event_id":"D04-65-20261202081026-920d","building_code":"D04","building_door_id":"65","user_identity":"an9ws","access_time":"2026-12-02T08:10:26Z","result":"granted"}, ...]}
+
+curl.exe "http://localhost:8000/buildings/D04/after-hours?date=2026-12-02"
+Returns granted entries for a building (here, D04) between 22:00 and 06:00 UTC on one day (here, 2026-12-02).
+{"building_code":"D04","date":"2026-12-02","count":0,"events":[]} (no matches)
+
+curl.exe "http://localhost:8000/users/kul7d/access?limit=2"
+Returns a specified number (here, 2) of newest events for a user (here, kul7d).
+{"user_identity":"kul7d","count":2,"events":[{"event_id":"G07-21-20261202090056-1b41","building_code":"G07","building_door_id":"21","user_identity":"kul7d","access_time":"2026-12-02T09:00:56Z","result":"granted"},{"event_id":"D04-65-20261202080117-a495","building_code":"D04","building_door_id":"65","user_identity":"kul7d","access_time":"2026-12-02T08:01:17Z","result":"granted"}]}
+
+curl.exe "http://localhost:8000/events/D04-65-20261202080117-a495"
+Returns one event (here, D04-65-20261202080117-a495)
+{"event_id":"D04-65-20261202080117-a495","building_code":"D04","building_door_id":"65","user_identity":"kul7d","access_time":"2026-12-02T08:01:17Z","result":"granted"}
+Returns 404 if the event id (here, NOPE) is unknown
+{"Code":"NotFoundError","Message":"event NOPE not found"}
+
+curl.exe "http://localhost:8000/files"
+Returns uploaded files with their status (ok/partial/rejected)
+[{"file_key":"uploads/E05-41/20261203T133552-57ad.json","processed_at":"2026-12-03T13:35:53+00:00","status":"ok","valid":8,"rejected":0,"reasons":[]}, ..., {"file_key":"check/J10-11/f4.json","processed_at":"2026-12-02T10:43:46+00:00","status":"rejected","valid":0,"rejected":1,"reasons":["not JSON: Expecting property name enclosed in double quotes: line 9 column 6 (char 200)"]}, ..., {"file_key":"check/J10-12/f3.json","processed_at":"2026-12-02T10:43:46+00:00","status":"partial","valid":6,"rejected":6,"reasons":["R1 missing user_identity","R2 unknown building","R3 door not 10-69","R4 bad user_identity","R5 access_time in the future","R6 result not granted/denied"]}, ...]
 
 ## Tests
 
