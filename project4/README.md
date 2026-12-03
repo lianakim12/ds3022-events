@@ -1,22 +1,39 @@
-# TODO: your project title
+# Building Access Events Pipeline
 
-**Author:** TODO
+**Author:** Liana Kim
 **DS 3022 Data Project 4, Fall 2026**
-
-> There is no interview for this project: this README is where you explain and defend your pipeline. Fill in the title, your name and every italic placeholder, then delete this note. Keep the headings: `kit/check_project.py` looks for them.
 
 ## How to run
 
-_(replace: the exact commands, in order, from a fresh clone of your repository. A classmate will follow them on Thu 03 Dec without asking you. Include the virtual environment, the four terminals (emulator, `kit/stack.py create`, `kit/local_lambda.py`, `chalice local`), uploading files with `kit/doors.py`, the check and the tests:)_
-
 ```bash
-cd project4
-python kit/check_project.py
+# 1. Set up the environment
+cd ds3022-events # enter cloned repository
+python3 -m venv .venv # create virtual environment - use if macOS/Linux
+python -m venv .venv # create virtual environment - use if Windows (Powershell)
+source .venv/bin/activate # activate virtual environment - use if macOS/Linux
+.venv\Scripts\Activate.ps1 # activate virtual environment - use if Windows (Powershell)
+pip install -r requirements.txt # install required packages
+cd project4 # switch into project4 folder
+
+# 2. Start the pipeline
+moto_server -p 9324 # Terminal 1: local AWS emulator (keep running)
+python kit/stack.py create # Terminal 4: create the stack
+python kit/local_lambda.py # Terminal 2: local Lambda service (keep running)
+chalice local --stage local --port 8000 # Terminal 3: local web server (keep running)
+
+# 3. Upload files (Terminal 4)
+python kit/doors.py normal # upload 5 files of recent events (last hour)
+
+# 4. Check and tests (Terminal 4)
+python kit/check_project.py # check the pipeline and run pytest
+pytest -q # run pytest only (no pipeline needed; optional)
 ```
 
 ## Architecture
 
 _(replace: a diagram (an image in docs/ or a text diagram) of reader files → bucket → trigger → `on_file` → your table(s) → routes, plus the error path (retries, dead-letter queue, redrive). Use your own names.)_
+
+![Architecture](docs/diagram.png)
 
 ## Data model
 
@@ -43,11 +60,11 @@ Answer each in 2-4 sentences, in your own words, with your own numbers.
 
 | Card | Prediction | What I did | Numbers before → after | Explanation |
 |---|---|---|---|---|
-| C1 Same file twice | TODO | TODO | TODO | TODO |
-| C4 Broken config, DLQ, redrive | TODO | TODO | TODO | TODO |
-| TODO (C2, C3, C5 or C6) | TODO | TODO | TODO | TODO |
+| C1 Same file twice | Counts do not change; files rows do not change | doors.py normal --files 1, then again uploads/… | D04 on 2026-12-92: 11 -> 11; /files rows 11 -> 11 | If an item with the same key already exists, then the second upload replaces that item. |
+| C4 Broken config, DLQ, redrive | After 3 failed attempts, events wait in DLQ | Changed “access” to “acess” in config.json stage local, then doors.py normal --files 2 | /files rows 11 -> 13 | Events went to DLQ after 3 failed attempts since there was a bug; after the bug was fixed, the 2 files were successfully uploaded. |
+| C3 Bad and broken files | Bad files give status:partial while broken files give status:rejected | python kit\doors.py bad ; python kit\doors.py broken | 'status': 'partial', 'valid': 10, 'rejected': 6 ; 'status': 'rejected' | For bad files, 10 valid items passed but 6 invalid items were rejected, resulting in status:partial. For broken files, the entire file is rejected because it has invalid JSON. Reuploading does not work since the file itself cannot be interpreted. |
 
-![Lambda terminal during card C4](docs/TODO.png)
+![Lambda terminal during card C4](docs/C4.png)
 
 ## API
 
@@ -55,14 +72,30 @@ _(replace: one example call and a shortened response for each of the five routes
 
 ## Tests
 
-_(replace: how to run them, how many there are, what they cover (one line per test or group), and one test you made fail on purpose to prove it can fail.)_
+Run tests by running pytest -q in the terminal. There are 14 tests in total:
+- Happy path: a valid file is ingested and the building route returns its events in time order. 
+- Idempotency: re-uploading a file, or duplicate events within a file, doesn't create duplicates.
+- User route: returns the newest events first with the limit parameter.
+- Event route: returns normalized UTC time; unknown event id gives an error (404).
+- After-hours route: returns only granted events outside normal hours.
+- Broken input: a file with invalid JSON is rejected without crashing.
+- Missing date: a missing date query parameter gives an error (400).
+- R1: rejects the event if it is not an object, or if any required field is absent, null, or an empty string.
+- R2: rejects an unknown building code.
+- R3: rejects a door number that is not between 10 and 69.
+- R4: rejects an invalid user identity.
+- R5: rejects an access time that is not ISO 8601 with a time zone.
+- R5: also rejects an access time that is in the future.
+- R6: rejects a result that is not "granted" or "denied".
 
-![check_project.py output](docs/TODO.png)
+To prove that a test can fail, the R3 check was commented out in validate.py. An event with building_door_id : 7 was then accepted instead of rejected, so running the tests resulted in 1 failing and the other 13 passing. After restoring the check, all 14 tests passed again.
+
+![check_project.py output](docs/check.png)
 
 ## Reflection
 
-_(replace: about 150 words, first person. What did you learn about event-driven and serverless systems that you did not know before Thu 19 Nov? Compare this pipeline with Project 2 or Project 3: when would you choose each style?)_
+From completing this project, I learned about event-driven and serverless systems and how AWS only runs the function when there is an event trigger. The developer pays per run and pays nothing when nothing happens. Once files are uploaded to the bucket, Lambda is triggered. It checks the events and uploads valid ones into the DynamoDB database, which stores data based on partition and sort keys. I also learned about dead-letter queues and how they store failed messages so that they are not lost. A redrive sends the events back to be processed again after the bug is fixed. In comparison, batch-driven systems run and collect data in specified intervals. This is best for collecting large snapshots of data. Streaming systems are always running and collect data as soon as they arrive. This is best for data that need continuous and instant processing, although there is a higher cost. Event-driven systems are best for data with irregular uploads.
 
 ## Acknowledgements
 
-_(replace: everyone who helped you and how (classmates, instructor, online sources), code you reused (for example from s3_lambda/ in this repository), and any AI assistance: what for, and how you checked the result. Write "None" if there is nothing to declare.)_
+Professor Pons helped answer any questions I had during our DS 3022 class. He also provided guide documents to walk students through each step in the project. A comprehensive framework for this project was provided as class material, and my role was to make and understand design decisions, as well as to run chaos runs and checks to ensure the pipeline worked as intended. I used AI assistance to gain a better understanding of the tests and kit/ scripts that were provided. I reviewed the clarifications and made sure they aligned with the information provided from the guide documents as well as the terminal outputs.
